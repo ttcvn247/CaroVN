@@ -392,6 +392,36 @@ class CaroAITest {
     }
 
     @Test
+    fun `HARD AI blocks opponent LIVE_FOUR instead of playing useless spite dead-fours`() {
+        val cfg20 = CaroRuleConfig(boardSize = 20, blockTwoEndsNoWin = true)
+        val engine20 = VietnamCaroRuleEngine(cfg20)
+        val ai20 = MinimaxCaroAI(
+            config = cfg20,
+            ruleEngine = engine20,
+            dispatcher = Dispatchers.Default
+        )
+        val board = Array(20) { Array<Player?>(20) { null } }
+        fun cell(colChar: Char, rowNum: Int) = Cell(20 - rowNum, colChar - 'a')
+
+        // X threatens LIVE_FOUR at both l16 and h12 via i13-j14-k15
+        board[cell('i', 13).row][cell('i', 13).col] = Player.X
+        board[cell('j', 14).row][cell('j', 14).col] = Player.X
+        board[cell('k', 15).row][cell('k', 15).col] = Player.X
+        board[cell('l', 10).row][cell('l', 10).col] = Player.X
+
+        // O has a useless spite DEAD_FOUR at n10 (k13-l12-m11-n10, blocked on top-left by j14=X)
+        board[cell('k', 13).row][cell('k', 13).col] = Player.O
+        board[cell('l', 12).row][cell('l', 12).col] = Player.O
+        board[cell('m', 11).row][cell('m', 11).col] = Player.O
+
+        val chosen = ai20.findBestMoveSync(board, Player.O, Difficulty.HARD)
+        assertTrue(
+            "AI must block X's LIVE_FOUR threat (h12 or l16) instead of playing spite dead-four n10, got $chosen",
+            chosen == cell('h', 12) || chosen == cell('l', 16)
+        )
+    }
+
+    @Test
     fun `experience book records losing moves and serializes cleanly`() {
         val book = InMemoryExperienceBook(boardSize = 20)
         val moves = listOf(

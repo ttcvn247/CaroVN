@@ -43,6 +43,7 @@ class MinimaxCaroAI(
         private const val HARD_INNER_CANDIDATES = 16
         private const val HARD_MAX_DEPTH = 10
         private const val MAX_PLY = 20
+        private const val MAX_CHECK_EXTENSION_PLY = 12
         private const val VCF_ATTACK_MAX_DEPTH = 16
         private const val VCF_DEFENSE_MAX_DEPTH = 12
         private const val WIN_SCORE_BASE = CaroHeuristicEvaluator.SCORE_WIN
@@ -333,16 +334,16 @@ class MinimaxCaroAI(
         )
 
         // Fork Intersection Guard theo đúng thứ bậc nguy hiểm: LIVE_FOUR > DOUBLE_FOUR/FOUR_THREE > DOUBLE_THREE
+        // Lưu ý: tới bước này AI đã chứng minh KHÔNG có VCF thắng ngay và KHÔNG có LIVE_FOUR/4-3/4-4.
+        // Do đó khi đối thủ đe dọa LIVE_FOUR, mọi nước DEAD_FOUR đơn lẻ (spite-four như n10, m13, p16)
+        // chỉ đẩy thua qua đường chân trời (Horizon Effect) và còn tặng quân miễn phí cho đối thủ -> loại bỏ!
         var rootMoves: List<Cell> = when {
             oppLiveFourCells.isNotEmpty() -> {
-                val mustConsider = LinkedHashSet<Cell>(oppLiveFourCells.size + aiCounterFourMoves.size)
-                mustConsider.addAll(oppLiveFourCells)
-                mustConsider.addAll(aiCounterFourMoves)
                 orderCandidates(
                     board = board,
-                    candidates = mustConsider.toList(),
+                    candidates = oppLiveFourCells,
                     player = aiPlayer,
-                    limit = mustConsider.size,
+                    limit = oppLiveFourCells.size,
                     ttBestMove = transpositionTable.probeBestMove(rootHash),
                     killer1 = null,
                     killer2 = null,
@@ -652,6 +653,18 @@ class MinimaxCaroAI(
             return WIN_SCORE_BASE + depth
         }
         val forcedDefenses = findAllWinningMoves(board, rawCandidates, nextPlayer, totalMoves)
+        if (forcedDefenses.size > 1) {
+            // Đối thủ đã có từ 2 ô thắng ngay trở lên (Tứ sống / Tứ kép) -> không thể đỡ cả hai -> thua chắc!
+            return -(WIN_SCORE_BASE + depth - 1)
+        }
+
+        // Singular/Check Extension: khi bị ép chỉ có đúng 1 nước đỡ (nhánh = 1), không trừ depth
+        // để nhìn xuyên qua các chuỗi kéo 4 chết câu giờ (chống Horizon Effect).
+        val nextDepth = if (forcedDefenses.size == 1 && ply < MAX_CHECK_EXTENSION_PLY) {
+            depth
+        } else {
+            depth - 1
+        }
 
         val ttBestMove = if (useTT) transpositionTable.probeBestMove(hash) else null
         val killer1 = if (killers != null && ply < MAX_PLY) killers[ply][0] else null
@@ -690,7 +703,7 @@ class MinimaxCaroAI(
                     -pvsNegamax(
                         board = board,
                         incEval = incEval,
-                        depth = depth - 1,
+                        depth = nextDepth,
                         ply = ply + 1,
                         alpha = -beta,
                         beta = -curAlpha,
@@ -710,7 +723,7 @@ class MinimaxCaroAI(
                     var s = -pvsNegamax(
                         board = board,
                         incEval = incEval,
-                        depth = depth - 1,
+                        depth = nextDepth,
                         ply = ply + 1,
                         alpha = -curAlpha - 1,
                         beta = -curAlpha,
@@ -730,7 +743,7 @@ class MinimaxCaroAI(
                         s = -pvsNegamax(
                             board = board,
                             incEval = incEval,
-                            depth = depth - 1,
+                            depth = nextDepth,
                             ply = ply + 1,
                             alpha = -beta,
                             beta = -curAlpha,
