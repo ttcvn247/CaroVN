@@ -89,8 +89,10 @@ create policy "anon_read_active_models"
     to anon
     using (is_active = true);
 
--- Cấp quyền tối thiểu cho role anon (bắt buộc trên Supabase mới)
-grant usage on schema public to anon;
+-- Cấp quyền tối thiểu cho role anon và toàn quyền bảng/sequence cho service_role
+grant usage on schema public to anon, service_role;
 grant insert on table public.match_telemetry to anon;
 grant select on table public.global_experience_book to anon;
 grant select on table public.ai_model_releases to anon;
+grant all on table public.match_telemetry, public.global_experience_book, public.ai_model_releases to service_role;
+grant usage, select on all sequences in schema public to service_role;

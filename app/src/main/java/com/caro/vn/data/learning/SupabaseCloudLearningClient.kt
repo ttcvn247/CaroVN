@@ -211,11 +211,28 @@ class SupabaseCloudLearningClient(
 
         val tempFile = store.getTempModelFile()
         val downloaded = runCatching {
-            val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15_000
-                readTimeout = 30_000
+            var currentUrl = downloadUrl
+            var finalConn: HttpURLConnection? = null
+            for (hop in 0 until 6) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 45_000
+                    setRequestProperty("User-Agent", "CaroVN-Android/1.0")
+                    setRequestProperty("Accept", "application/octet-stream")
+                }
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) return@runCatching false
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                } else {
+                    finalConn = conn
+                    break
+                }
             }
+            val conn = finalConn ?: return@runCatching false
             try {
                 if (conn.responseCode !in 200..299) return@runCatching false
                 val digest = MessageDigest.getInstance("SHA-256")
