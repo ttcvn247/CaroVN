@@ -30,22 +30,21 @@ class MinimaxCaroAI(
     private val neuralEvaluator: NeuralPolicyValueEvaluator? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val random: Random = Random.Default,
-    private val hardTimeBudgetMs: Long = 650L,
+    private val hardTimeBudgetMs: Long = 1_500L,
     private val onSearchThreadObserved: ((String) -> Unit)? = null
 ) : CaroAI {
 
     companion object {
         private const val CANDIDATE_RADIUS = 2
-        private const val EASY_NOISE_BOUND = 1_500
-        private const val MEDIUM_MAX_CANDIDATES = 18
-        private const val HARD_ROOT_CANDIDATES = 22
-        private const val HARD_INNER_CANDIDATES = 14
-        private const val HARD_MAX_DEPTH = 8
-        private const val MAX_PLY = 16
-        private const val VCF_ATTACK_MAX_DEPTH = 14
-        private const val VCF_ATTACK_TIME_BUDGET_MS = 100L
-        private const val VCF_DEFENSE_MAX_DEPTH = 10
-        private const val VCF_DEFENSE_TIME_BUDGET_MS = 90L
+        private const val EASY_NOISE_BOUND = 2_500
+        private const val MEDIUM_MAX_CANDIDATES = 20
+        private const val MEDIUM_MAX_DEPTH = 4
+        private const val HARD_ROOT_CANDIDATES = 24
+        private const val HARD_INNER_CANDIDATES = 16
+        private const val HARD_MAX_DEPTH = 10
+        private const val MAX_PLY = 20
+        private const val VCF_ATTACK_MAX_DEPTH = 16
+        private const val VCF_DEFENSE_MAX_DEPTH = 12
         private const val WIN_SCORE_BASE = CaroHeuristicEvaluator.SCORE_WIN
         private const val WIN_THRESHOLD = WIN_SCORE_BASE / 2
     }
@@ -147,10 +146,23 @@ class MinimaxCaroAI(
         aiPlayer: Player,
         totalMoves: Int
     ): Cell {
+        // Ngân sách Vừa tỷ lệ thuận (~30% của Khó), kết hợp Fork cơ bản + Iterative Deepening PVS depth 2..4
+        val mediumBudgetMs = (hardTimeBudgetMs * 3L / 10L).coerceIn(180L, 600L)
+        val deadlineNanos = System.nanoTime() + mediumBudgetMs * 1_000_000L
+        val opponent = aiPlayer.opponent()
+
+        // 1. Nếu AI tạo được 4 mở / 4-4 / 4-3 ngay -> đánh luôn
+        for (cell in candidates) {
+            val t = evaluator.classifyMoveThreat(board, cell.row, cell.col, aiPlayer)
+            if (t.severity >= CaroHeuristicEvaluator.MoveThreatLevel.FOUR_THREE.severity) {
+                return cell
+            }
+        }
+
         val incEval = IncrementalBoardEvaluator(config, evaluator, aiPlayer)
         incEval.initFromBoard(board)
 
-        val ordered = orderCandidates(
+        var ordered = orderCandidates(
             board = board,
             candidates = candidates,
             player = aiPlayer,
@@ -161,47 +173,68 @@ class MinimaxCaroAI(
             history = null
         )
 
-        var bestCell = ordered.first()
-        var bestScore = Int.MIN_VALUE
-        var alpha = -WIN_SCORE_BASE * 2
-        val beta = WIN_SCORE_BASE * 2
+        var bestMoveOverall = ordered.first()
         var nodesVisited = 0
 
-        for (cell in ordered) {
-            board[cell.row][cell.col] = aiPlayer
-            incEval.updateAt(board, cell.row, cell.col)
+        for (targetDepth in 2..MEDIUM_MAX_DEPTH) {
+            if (System.nanoTime() >= deadlineNanos) break
+            try {
+                var bestAtDepth = ordered.first()
+                var bestScore = -WIN_SCORE_BASE * 2
+                var alpha = -WIN_SCORE_BASE * 2
+                val beta = WIN_SCORE_BASE * 2
 
-            val score = -pvsNegamax(
-                board = board,
-                incEval = incEval,
-                depth = 1, // Tổng depth = 2 (root + 1 ply)
-                ply = 1,
-                alpha = -beta,
-                beta = -alpha,
-                currentPlayer = aiPlayer.opponent(),
-                aiPlayer = aiPlayer,
-                lastMove = cell,
-                totalMoves = totalMoves + 1,
-                hash = 0L,
-                useTT = false,
-                maxCandidates = MEDIUM_MAX_CANDIDATES,
-                killers = null,
-                history = null,
-                deadlineNanos = Long.MAX_VALUE,
-                nodesCounter = { ++nodesVisited }
-            )
+                for (cell in ordered) {
+                    if (System.nanoTime() >= deadlineNanos) throw SearchTimeoutException()
+                    board[cell.row][cell.col] = aiPlayer
+                    incEval.updateAt(board, cell.row, cell.col)
+                    val score = try {
+                        -pvsNegamax(
+                            board = board,
+                            incEval = incEval,
+                            depth = targetDepth - 1,
+                            ply = 1,
+                            alpha = -beta,
+                            beta = -alpha,
+                            currentPlayer = opponent,
+                            aiPlayer = aiPlayer,
+                            lastMove = cell,
+                            totalMoves = totalMoves + 1,
+                            hash = 0L,
+                            useTT = false,
+                            maxCandidates = 12,
+                            killers = null,
+                            history = null,
+                            deadlineNanos = deadlineNanos,
+                            nodesCounter = { ++nodesVisited }
+                        )
+                    } finally {
+                        board[cell.row][cell.col] = null
+                        incEval.updateAt(board, cell.row, cell.col)
+                    }
 
-            board[cell.row][cell.col] = null
-            incEval.updateAt(board, cell.row, cell.col)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestAtDepth = cell
+                    }
+                    if (score > alpha) alpha = score
+                    if (bestScore >= WIN_THRESHOLD) break
+                }
 
-            if (score > bestScore) {
-                bestScore = score
-                bestCell = cell
+                bestMoveOverall = bestAtDepth
+                if (bestAtDepth != ordered.first()) {
+                    val reordered = ArrayList<Cell>(ordered.size)
+                    reordered.add(bestAtDepth)
+                    for (c in ordered) if (c != bestAtDepth) reordered.add(c)
+                    ordered = reordered
+                }
+                if (bestScore >= WIN_THRESHOLD) break
+            } catch (_: SearchTimeoutException) {
+                break
             }
-            if (score > alpha) alpha = score
         }
 
-        return bestCell
+        return bestMoveOverall
     }
 
     private fun findMoveHard(
@@ -212,6 +245,10 @@ class MinimaxCaroAI(
     ): Cell {
         val startNanos = System.nanoTime()
         val totalDeadlineNanos = startNanos + hardTimeBudgetMs * 1_000_000L
+        val vcfAttackBudgetMs = (hardTimeBudgetMs * 15L / 100L).coerceIn(80L, 260L)
+        val vcfDefenseBudgetMs = (hardTimeBudgetMs * 16L / 100L).coerceIn(80L, 260L)
+        val counterVcfReserveMs = (hardTimeBudgetMs * 12L / 100L).coerceIn(60L, 200L)
+        val pvsDeadlineNanos = totalDeadlineNanos - counterVcfReserveMs * 1_000_000L
         val rootHash = hasher.computeHash(board, aiPlayer)
 
         // 0. Tra cứu Cloud Global Verified Book (O(1)) nếu thế cờ đã có lời giải chuẩn
@@ -224,9 +261,9 @@ class MinimaxCaroAI(
             }
         }
 
-        // 1. Deep Attacking VCF (Victory by Continuous Four, depth 14) có Zobrist Fail-Table
+        // 1. Deep Attacking VCF (Victory by Continuous Four, depth 16) có Zobrist Fail-Table
         vcfFailTable.clear()
-        val vcfAttackDeadline = min(totalDeadlineNanos, startNanos + VCF_ATTACK_TIME_BUDGET_MS * 1_000_000L)
+        val vcfAttackDeadline = min(pvsDeadlineNanos, startNanos + vcfAttackBudgetMs * 1_000_000L)
         val vcfWinMove = findVcfMove(
             board = board,
             attacker = aiPlayer,
@@ -335,16 +372,16 @@ class MinimaxCaroAI(
         }
 
         // 2.5. Defensive VCF: nếu đối thủ có đòn ép thắng liên hoàn, lọc ra các nước hóa giải
-        val vcfDefenseDeadline = min(totalDeadlineNanos, System.nanoTime() + VCF_DEFENSE_TIME_BUDGET_MS * 1_000_000L)
+        val vcfDefenseDeadline = min(pvsDeadlineNanos, System.nanoTime() + vcfDefenseBudgetMs * 1_000_000L)
+        val oppRootHash = hasher.computeHash(board, opponent)
         if (rootMoves.size > 1 && System.nanoTime() < vcfDefenseDeadline) {
             vcfFailTable.clear()
-            val oppHash = hasher.computeHash(board, opponent)
             val oppVcfThreat = findVcfMove(
                 board = board,
                 attacker = opponent,
                 totalMoves = totalMoves,
                 depthLeft = VCF_DEFENSE_MAX_DEPTH,
-                hash = oppHash,
+                hash = oppRootHash,
                 deadlineNanos = vcfDefenseDeadline
             )
             if (oppVcfThreat != null) {
@@ -353,7 +390,7 @@ class MinimaxCaroAI(
                     if (System.nanoTime() >= vcfDefenseDeadline) break
 
                     board[move.row][move.col] = aiPlayer
-                    val nextOppHash = oppHash xor hasher.pieceKey(move.row, move.col, aiPlayer)
+                    val nextOppHash = oppRootHash xor hasher.pieceKey(move.row, move.col, aiPlayer)
                     vcfFailTable.clear()
                     val oppStillWins = findVcfMove(
                         board = board,
@@ -387,7 +424,7 @@ class MinimaxCaroAI(
         var nodesVisited = 0
 
         for (targetDepth in 2..HARD_MAX_DEPTH) {
-            if (System.nanoTime() >= totalDeadlineNanos) break
+            if (System.nanoTime() >= pvsDeadlineNanos) break
 
             try {
                 var bestMoveAtDepth = rootMoves.first()
@@ -396,7 +433,7 @@ class MinimaxCaroAI(
                 val beta = WIN_SCORE_BASE * 2
 
                 for (index in rootMoves.indices) {
-                    if (System.nanoTime() >= totalDeadlineNanos) throw SearchTimeoutException()
+                    if (System.nanoTime() >= pvsDeadlineNanos) throw SearchTimeoutException()
                     val cell = rootMoves[index]
 
                     board[cell.row][cell.col] = aiPlayer
@@ -421,7 +458,7 @@ class MinimaxCaroAI(
                                 maxCandidates = HARD_INNER_CANDIDATES,
                                 killers = killers,
                                 history = history,
-                                deadlineNanos = totalDeadlineNanos,
+                                deadlineNanos = pvsDeadlineNanos,
                                 nodesCounter = { ++nodesVisited }
                             )
                         } else {
@@ -442,7 +479,7 @@ class MinimaxCaroAI(
                                 maxCandidates = HARD_INNER_CANDIDATES,
                                 killers = killers,
                                 history = history,
-                                deadlineNanos = totalDeadlineNanos,
+                                deadlineNanos = pvsDeadlineNanos,
                                 nodesCounter = { ++nodesVisited }
                             )
                             if (s > alpha && s < beta) {
@@ -462,7 +499,7 @@ class MinimaxCaroAI(
                                     maxCandidates = HARD_INNER_CANDIDATES,
                                     killers = killers,
                                     history = history,
-                                    deadlineNanos = totalDeadlineNanos,
+                                    deadlineNanos = pvsDeadlineNanos,
                                     nodesCounter = { ++nodesVisited }
                                 )
                             }
@@ -505,6 +542,30 @@ class MinimaxCaroAI(
                 if (bestScoreAtDepth >= WIN_THRESHOLD) break
             } catch (_: SearchTimeoutException) {
                 break
+            }
+        }
+
+        // 4. Post-PVS Counter-VCF Guard: kiểm tra top 5 nước tốt nhất tránh tự "mớm" nước phản công 4 (như n13 -> n14)
+        if (System.nanoTime() < totalDeadlineNanos) {
+            val topToVerify = rootMoves.take(5)
+            for (candidate in topToVerify) {
+                if (System.nanoTime() >= totalDeadlineNanos) break
+                board[candidate.row][candidate.col] = aiPlayer
+                val nextOppHash = oppRootHash xor hasher.pieceKey(candidate.row, candidate.col, aiPlayer)
+                vcfFailTable.clear()
+                val allowsCounterVcf = findVcfMove(
+                    board = board,
+                    attacker = opponent,
+                    totalMoves = totalMoves + 1,
+                    depthLeft = VCF_DEFENSE_MAX_DEPTH,
+                    hash = nextOppHash,
+                    deadlineNanos = totalDeadlineNanos
+                ) != null
+                board[candidate.row][candidate.col] = null
+
+                if (!allowsCounterVcf) {
+                    return candidate
+                }
             }
         }
 
