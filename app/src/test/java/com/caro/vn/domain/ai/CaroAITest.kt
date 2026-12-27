@@ -278,6 +278,86 @@ class CaroAITest {
     }
 
     @Test
+    fun `HARD AI on 20x20 should block m9 LIVE_FOUR threat at move 24 instead of j13`() {
+        val cfg20 = CaroRuleConfig(boardSize = 20, blockTwoEndsNoWin = true)
+        val engine20 = VietnamCaroRuleEngine(cfg20)
+        val ai20 = MinimaxCaroAI(
+            config = cfg20,
+            ruleEngine = engine20,
+            dispatcher = Dispatchers.Default
+        )
+        val board = Array(20) { Array<Player?>(20) { null } }
+        fun cell(colChar: Char, rowNum: Int) = Cell(20 - rowNum, colChar - 'a')
+
+        val moves = listOf(
+            cell('j', 11) to Player.X, cell('l', 12) to Player.O,
+            cell('j', 10) to Player.X, cell('j', 12) to Player.O,
+            cell('k', 12) to Player.X, cell('l', 13) to Player.O,
+            cell('k', 10) to Player.X, cell('l', 14) to Player.O,
+            cell('l', 11) to Player.X, cell('k', 13) to Player.O,
+            cell('i', 11) to Player.X, cell('m', 15) to Player.O,
+            cell('n', 16) to Player.X, cell('l', 15) to Player.O,
+            cell('l', 16) to Player.X, cell('k', 11) to Player.O,
+            cell('k', 9) to Player.X, cell('h', 12) to Player.O,
+            cell('l', 9) to Player.X, cell('i', 12) to Player.O,
+            cell('n', 9) to Player.X, cell('g', 12) to Player.O,
+            cell('f', 12) to Player.X
+        )
+        for ((c, p) in moves) board[c.row][c.col] = p
+
+        val eval20 = CaroHeuristicEvaluator(cfg20)
+        val m9 = cell('m', 9)
+        val m10 = cell('m', 10)
+        val j13 = cell('j', 13)
+
+        // Regression check: j13 for X (j13-k12-l11-_-n9) must NOT be double-counted as FOUR_THREE
+        assertEquals(
+            CaroHeuristicEvaluator.MoveThreatLevel.DEAD_FOUR,
+            eval20.classifyMoveThreat(board, j13.row, j13.col, Player.X)
+        )
+        assertEquals(
+            CaroHeuristicEvaluator.MoveThreatLevel.LIVE_FOUR,
+            eval20.classifyMoveThreat(board, m9.row, m9.col, Player.X)
+        )
+        assertEquals(
+            CaroHeuristicEvaluator.MoveThreatLevel.LIVE_FOUR,
+            eval20.classifyMoveThreat(board, m10.row, m10.col, Player.X)
+        )
+
+        val chosen = ai20.findBestMoveSync(board, Player.O, Difficulty.HARD)
+        assertTrue(
+            "AI must block one of X's genuine LIVE_FOUR threats (m9 or m10) instead of j13, got $chosen",
+            chosen == m9 || chosen == m10
+        )
+    }
+
+    @Test
+    fun `heuristic prefers live three and dual-purpose synergy over isolated dead four`() {
+        val cfg20 = CaroRuleConfig(boardSize = 20, blockTwoEndsNoWin = true)
+        val eval20 = CaroHeuristicEvaluator(cfg20)
+        val board = Array(20) { Array<Player?>(20) { null } }
+
+        // Isolated dead-four setup for O: X at (10, 6), O at (10, 7), (10, 8), (10, 9) -> playing (10, 10) is a DEAD_FOUR
+        board[10][6] = Player.X
+        board[10][7] = Player.O
+        board[10][8] = Player.O
+        board[10][9] = Player.O
+
+        // Live-three + live-two synergy setup for O elsewhere on board:
+        // Horizontal O at (14, 10), (14, 11) + Vertical O at (13, 12) -> playing (14, 12) makes LIVE_THREE + LIVE_TWO
+        board[14][10] = Player.O
+        board[14][11] = Player.O
+        board[13][12] = Player.O
+
+        val deadFourScore = eval20.evaluateMoveLocal(board, 10, 10, Player.O)
+        val synergyScore = eval20.evaluateMoveLocal(board, 14, 12, Player.O)
+        assertTrue(
+            "Live Three + Live Two synergy ($synergyScore) should outrank isolated Dead Four ($deadFourScore)",
+            synergyScore > deadFourScore
+        )
+    }
+
+    @Test
     fun `experience book records losing moves and serializes cleanly`() {
         val book = InMemoryExperienceBook(boardSize = 20)
         val moves = listOf(

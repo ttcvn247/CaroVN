@@ -282,7 +282,8 @@ class MinimaxCaroAI(
         var bestAiForkMove: Cell? = null
         var bestAiForkSeverity = 0
         val aiCounterFourMoves = ArrayList<Cell>()
-        val oppLethalForkCells = ArrayList<Cell>() // LIVE_FOUR, DOUBLE_FOUR, FOUR_THREE
+        val oppLiveFourCells = ArrayList<Cell>()     // LIVE_FOUR (nguy hiểm tuyệt đối số 1)
+        val oppLethalForkCells = ArrayList<Cell>()   // DOUBLE_FOUR, FOUR_THREE
         val oppDoubleThreeCells = ArrayList<Cell>()
 
         for (cell in candidates) {
@@ -300,10 +301,10 @@ class MinimaxCaroAI(
             }
 
             val oppThreat = evaluator.classifyMoveThreat(board, cell.row, cell.col, opponent)
-            if (oppThreat.severity >= CaroHeuristicEvaluator.MoveThreatLevel.FOUR_THREE.severity) {
-                oppLethalForkCells.add(cell)
-            } else if (oppThreat == CaroHeuristicEvaluator.MoveThreatLevel.DOUBLE_THREE) {
-                oppDoubleThreeCells.add(cell)
+            when {
+                oppThreat == CaroHeuristicEvaluator.MoveThreatLevel.LIVE_FOUR -> oppLiveFourCells.add(cell)
+                oppThreat.severity >= CaroHeuristicEvaluator.MoveThreatLevel.FOUR_THREE.severity -> oppLethalForkCells.add(cell)
+                oppThreat == CaroHeuristicEvaluator.MoveThreatLevel.DOUBLE_THREE -> oppDoubleThreeCells.add(cell)
             }
         }
 
@@ -331,9 +332,24 @@ class MinimaxCaroAI(
             neuralPriors = neuralPriors
         )
 
-        // Fork Intersection Guard: nếu đối thủ có ô tử huyệt tạo 4 mở / Double-4 / Fork 4-3 (như j14),
-        // buộc AI chỉ xét các ô chặn tử huyệt đó hoặc nước phản công tạo 4!
+        // Fork Intersection Guard theo đúng thứ bậc nguy hiểm: LIVE_FOUR > DOUBLE_FOUR/FOUR_THREE > DOUBLE_THREE
         var rootMoves: List<Cell> = when {
+            oppLiveFourCells.isNotEmpty() -> {
+                val mustConsider = LinkedHashSet<Cell>(oppLiveFourCells.size + aiCounterFourMoves.size)
+                mustConsider.addAll(oppLiveFourCells)
+                mustConsider.addAll(aiCounterFourMoves)
+                orderCandidates(
+                    board = board,
+                    candidates = mustConsider.toList(),
+                    player = aiPlayer,
+                    limit = mustConsider.size,
+                    ttBestMove = transpositionTable.probeBestMove(rootHash),
+                    killer1 = null,
+                    killer2 = null,
+                    history = null,
+                    rootHashForBook = rootHash
+                )
+            }
             oppLethalForkCells.isNotEmpty() -> {
                 val mustConsider = LinkedHashSet<Cell>(oppLethalForkCells.size + aiCounterFourMoves.size)
                 mustConsider.addAll(oppLethalForkCells)
@@ -967,7 +983,7 @@ class MinimaxCaroAI(
             if (neuralPriors != null) {
                 val idx = cell.row * size + cell.col
                 if (idx in neuralPriors.indices) {
-                    score += (neuralPriors[idx] * 120_000f).toInt()
+                    score += (neuralPriors[idx] * 25_000f).toInt()
                 }
             }
             scored.add(ScoredMove(cell, score))

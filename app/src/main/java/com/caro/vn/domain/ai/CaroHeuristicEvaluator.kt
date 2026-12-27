@@ -17,12 +17,15 @@ class CaroHeuristicEvaluator(
         const val SCORE_DOUBLE_FOUR = 900_000
         const val SCORE_FOUR_THREE = 600_000
         const val SCORE_DOUBLE_THREE = 250_000
-        const val SCORE_DEAD_FOUR = 50_000
-        const val SCORE_LIVE_THREE = 40_000
-        const val SCORE_BROKEN_LIVE_THREE = 20_000
-        const val SCORE_DEAD_THREE = 1_000
-        const val SCORE_LIVE_TWO = 500
-        const val SCORE_DEAD_TWO = 100
+        const val SCORE_LIVE_THREE = 45_000
+        const val SCORE_BROKEN_LIVE_THREE = 28_000
+        // Hạ Dead-Four đơn lẻ xuống thấp hơn Live-Three để AI bỏ thói quen kéo 4 đơn lẻ vô nghĩa (tự làm chết quân)
+        const val SCORE_DEAD_FOUR = 18_000
+        const val SCORE_THREE_TWO_SYNERGY = 32_000
+        const val SCORE_DOUBLE_LIVE_TWO = 12_000
+        const val SCORE_DEAD_THREE = 1_500
+        const val SCORE_LIVE_TWO = 1_200
+        const val SCORE_DEAD_TWO = 120
         const val SCORE_BLOCKED_FIVE = 0
 
         private val DIRECTIONS = arrayOf(
@@ -170,41 +173,46 @@ class CaroHeuristicEvaluator(
 
             val total = 1 + posCount + negCount
             val openEnds = (if (!blockedPos) 1 else 0) + (if (!blockedNeg) 1 else 0)
-            var dirMadeFour = false
+            var dirLiveFour = false
+            var dirDeadFour = false
+            var dirLiveThree = false
 
             if (total == 4) {
                 if (openEnds == 2) {
-                    liveFours++
-                    dirMadeFour = true
+                    dirLiveFour = true
                 } else if (openEnds == 1) {
-                    deadFours++
-                    dirMadeFour = true
+                    dirDeadFour = true
                 }
             } else if (total == 3 && openEnds == 2) {
-                liveThrees++
+                dirLiveThree = true
             }
 
-            if (!dirMadeFour && posGapCount > 0) {
+            if (!dirLiveFour && !dirDeadFour && posGapCount > 0) {
                 val gappedTotal = total + posGapCount
                 if (gappedTotal >= config.winCount - 1 &&
                     (!config.blockTwoEndsNoWin || !(blockedNeg && blockedAfterPosGap))
                 ) {
-                    deadFours++
-                    dirMadeFour = true
+                    dirDeadFour = true
+                    dirLiveThree = false // Cùng 1 hướng không được đếm kép thành Fork 4-3!
                 } else if (gappedTotal == 3 && !blockedNeg && !blockedAfterPosGap) {
-                    liveThrees++
+                    dirLiveThree = true
                 }
             }
-            if (!dirMadeFour && negGapCount > 0) {
+            if (!dirLiveFour && !dirDeadFour && negGapCount > 0) {
                 val gappedTotal = total + negGapCount
                 if (gappedTotal >= config.winCount - 1 &&
                     (!config.blockTwoEndsNoWin || !(blockedPos && blockedAfterNegGap))
                 ) {
-                    deadFours++
+                    dirDeadFour = true
+                    dirLiveThree = false // Cùng 1 hướng không được đếm kép thành Fork 4-3!
                 } else if (gappedTotal == 3 && !blockedPos && !blockedAfterNegGap) {
-                    liveThrees++
+                    dirLiveThree = true
                 }
             }
+
+            if (dirLiveFour) liveFours++
+            else if (dirDeadFour) deadFours++
+            else if (dirLiveThree) liveThrees++
         }
 
         return when {
@@ -220,7 +228,7 @@ class CaroHeuristicEvaluator(
 
     /**
      * Chấm điểm nhanh O(1) cho một ô ứng viên (phục vụ Move Ordering).
-     * Kết hợp giá trị tấn công của [player] và giá trị chặn đối thủ tại ô (row, col).
+     * Ưu tiên mạnh các nước "kép" (Dual-Purpose): vừa chặn hướng công của đối thủ vừa tạo mầm tiến công cho mình.
      */
     fun evaluateMoveLocal(
         board: Array<Array<Player?>>,
@@ -231,9 +239,14 @@ class CaroHeuristicEvaluator(
         val opponent = player.opponent()
         val attackScore = evaluatePointForPlayer(board, row, col, player)
         val defenseScore = evaluatePointForPlayer(board, row, col, opponent)
+        val dualPurposeBonus = if (attackScore >= SCORE_LIVE_TWO && defenseScore >= SCORE_LIVE_TWO) {
+            minOf(attackScore, defenseScore) / 2
+        } else {
+            0
+        }
         val center = config.boardSize / 2
         val centerBonus = (config.boardSize - abs(row - center) - abs(col - center)).coerceAtLeast(0)
-        return attackScore + (defenseScore * 9) / 10 + centerBonus
+        return attackScore + (defenseScore * 95) / 100 + dualPurposeBonus + centerBonus
     }
 
     private fun evaluatePointForPlayer(
@@ -247,6 +260,7 @@ class CaroHeuristicEvaluator(
         var liveFours = 0
         var deadFours = 0
         var liveThrees = 0
+        var liveTwos = 0
 
         for (dir in DIRECTIONS) {
             val dr = dir[0]
@@ -311,9 +325,11 @@ class CaroHeuristicEvaluator(
                 if (openEnds == 2) liveFours++ else if (openEnds == 1) deadFours++
             } else if (total == 3 && openEnds == 2) {
                 liveThrees++
+            } else if (total == 2 && openEnds == 2) {
+                liveTwos++
             }
 
-            // Xét mẫu 4 đứt đoạn (XX_XX, XXX_X) và 3 đứt đoạn mở (_XX_X_)
+            // Xét mẫu 4 đứt đoạn (XX_XX, XXX_X), 3 đứt đoạn mở (_XX_X_), và 2 nhảy 1 ô mở (_X_X_)
             if (posGapCount > 0) {
                 val gappedTotal = total + posGapCount
                 if (gappedTotal >= config.winCount - 1 &&
@@ -324,6 +340,9 @@ class CaroHeuristicEvaluator(
                 } else if (gappedTotal == 3 && !blockedNeg && !blockedAfterPosGap) {
                     score += SCORE_BROKEN_LIVE_THREE / 2
                     liveThrees++
+                } else if (gappedTotal == 2 && !blockedNeg && !blockedAfterPosGap) {
+                    score += SCORE_LIVE_TWO / 2
+                    liveTwos++
                 }
             }
             if (negGapCount > 0) {
@@ -336,17 +355,24 @@ class CaroHeuristicEvaluator(
                 } else if (gappedTotal == 3 && !blockedPos && !blockedAfterNegGap) {
                     score += SCORE_BROKEN_LIVE_THREE / 2
                     liveThrees++
+                } else if (gappedTotal == 2 && !blockedPos && !blockedAfterNegGap) {
+                    score += SCORE_LIVE_TWO / 2
+                    liveTwos++
                 }
             }
         }
 
-        // Thưởng tổ hợp "Nước đôi" (Fork): 4-4, 4-3, 3-3 giúp Move Ordering & chiến thuật sắc bén hơn hẳn
+        // Thưởng liên kết đa hướng (Multi-Direction Synergy): ưu tiên ô tạo thế 2 hướng liên hoàn cho nước sau
         if (deadFours >= 2) {
             score += SCORE_DOUBLE_FOUR
         } else if (deadFours >= 1 && liveThrees >= 1) {
             score += SCORE_FOUR_THREE
         } else if (liveThrees >= 2) {
             score += SCORE_DOUBLE_THREE
+        } else if (liveThrees >= 1 && liveTwos >= 1) {
+            score += SCORE_THREE_TWO_SYNERGY
+        } else if (liveTwos >= 2) {
+            score += SCORE_DOUBLE_LIVE_TWO
         }
 
         return score
