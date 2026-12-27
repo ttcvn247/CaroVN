@@ -38,13 +38,13 @@ app = modal.App("carovn-alphazero-auto-train")
 
 gpu_image = (
     modal.Image.debian_slim(python_version="3.11")
-    .pip_install("tensorflow[and-cuda]==2.17.0", "numpy>=1.26,<2.0")
+    .pip_install("tensorflow[and-cuda]==2.17.0", "keras==3.4.1", "numpy==1.26.4")
 )
 
-# Lưu trữ bền vững model đương kim vô địch (champion.keras) giữa các lần chạy 6 tiếng
+# Lưu trữ bền vững trọng số model đương kim vô địch (champion.weights.h5) giữa các lần chạy 6 tiếng
 model_volume = modal.Volume.from_name("carovn-models", create_if_missing=True)
 VOL_DIR = "/vol"
-CHAMPION_PATH = f"{VOL_DIR}/champion.keras"
+CHAMPION_PATH = f"{VOL_DIR}/champion.weights.h5"
 META_PATH = f"{VOL_DIR}/champion_meta.json"
 
 BOARD_SIZE = 20
@@ -209,8 +209,9 @@ def train_and_publish_cycle():
             meta = json.load(f)
 
     if has_champion:
-        champion = tf.keras.models.load_model(CHAMPION_PATH)
-        candidate = tf.keras.models.clone_model(champion)
+        champion = build_caro_net()
+        champion.load_weights(CHAMPION_PATH)
+        candidate = build_caro_net()
         candidate.set_weights(champion.get_weights())
         candidate.compile(
             optimizer=tf.keras.optimizers.Adam(7e-4),
@@ -412,7 +413,7 @@ def train_and_publish_cycle():
     new_elo = int(meta["elo"] + (win_rate - 0.5) * 200) if has_champion else 1600
     version_tag = f"v1.{new_iter}.0"
 
-    candidate.save(CHAMPION_PATH)
+    candidate.save_weights(CHAMPION_PATH)
     with open(META_PATH, "w", encoding="utf-8") as f:
         json.dump({"iteration": new_iter, "elo": new_elo, "version": version_tag}, f)
     model_volume.commit()
