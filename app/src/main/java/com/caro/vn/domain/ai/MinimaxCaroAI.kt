@@ -813,12 +813,17 @@ class MinimaxCaroAI(
             }
             defenderImmediateWins
         } else {
-            // Chỉ lọc các ô có tiềm năng tạo ít nhất 4 (giảm 90% nhánh vô ích trong VCF)
-            val scored = ArrayList<ScoredMove>(12)
+            // Chỉ lọc các ô THỰC SỰ tạo được ít nhất 4 (FIVE / LIVE_FOUR / DOUBLE_FOUR / FOUR_THREE / DEAD_FOUR)
+            // Dùng classifyMoveThreat thay vì evaluateMoveLocal để không bị LIVE_THREE / defenseScore chiếm mất top 10
+            val scored = ArrayList<ScoredMove>(16)
             for (cell in candidates) {
-                val localAttack = evaluator.evaluateMoveLocal(board, cell.row, cell.col, attacker)
-                if (localAttack >= CaroHeuristicEvaluator.SCORE_DEAD_FOUR / 2) {
-                    scored.add(ScoredMove(cell, localAttack))
+                val threat = evaluator.classifyMoveThreat(board, cell.row, cell.col, attacker)
+                if (threat == CaroHeuristicEvaluator.MoveThreatLevel.DEAD_FOUR ||
+                    threat.severity >= CaroHeuristicEvaluator.MoveThreatLevel.FOUR_THREE.severity
+                ) {
+                    val priority = threat.severity * 1_000_000 +
+                        evaluator.evaluatePointForPlayer(board, cell.row, cell.col, attacker)
+                    scored.add(ScoredMove(cell, priority))
                 }
             }
             if (scored.isEmpty()) {
@@ -826,7 +831,7 @@ class MinimaxCaroAI(
                 return null
             }
             scored.sortByDescending { it.score }
-            val limit = min(10, scored.size)
+            val limit = min(16, scored.size)
             val result = ArrayList<Cell>(limit)
             for (i in 0 until limit) result.add(scored[i].cell)
             result

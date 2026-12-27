@@ -249,7 +249,7 @@ class CaroHeuristicEvaluator(
         return attackScore + (defenseScore * 95) / 100 + dualPurposeBonus + centerBonus
     }
 
-    private fun evaluatePointForPlayer(
+    internal fun evaluatePointForPlayer(
         board: Array<Array<Player?>>,
         row: Int,
         col: Int,

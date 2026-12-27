@@ -358,6 +358,40 @@ class CaroAITest {
     }
 
     @Test
+    fun `HARD AI defensive VCF detects 6-ply forced win m11-o13-n14 on crowded 20x20 board`() {
+        val cfg20 = CaroRuleConfig(boardSize = 20, blockTwoEndsNoWin = true)
+        val engine20 = VietnamCaroRuleEngine(cfg20)
+        val ai20 = MinimaxCaroAI(
+            config = cfg20,
+            ruleEngine = engine20,
+            dispatcher = Dispatchers.Default
+        )
+        val board = Array(20) { Array<Player?>(20) { null } }
+        fun cell(colChar: Char, rowNum: Int) = Cell(20 - rowNum, colChar - 'a')
+
+        // Exact 45-move board right after move 38 (h11=O), before X plays 39:m11 -> 40:n11 -> 41:o13 -> 42:n12 -> 43:n14
+        val xCells = listOf(
+            cell('l', 16), cell('j', 15), cell('k', 15), cell('m', 15),
+            cell('h', 14), cell('m', 14), cell('i', 13), cell('j', 13),
+            cell('h', 12), cell('l', 12), cell('j', 11), cell('k', 11), cell('l', 11),
+            cell('h', 10), cell('l', 10), cell('h', 9), cell('k', 9),
+            cell('i', 7), cell('j', 6)
+        )
+        val oCells = listOf(
+            cell('i', 16), cell('l', 15), cell('i', 14), cell('j', 14), cell('k', 14), cell('l', 14),
+            cell('k', 13), cell('l', 13), cell('i', 12), cell('j', 12), cell('k', 12),
+            cell('h', 11), cell('i', 11), cell('i', 10), cell('j', 10), cell('j', 9),
+            cell('i', 8), cell('j', 8), cell('j', 7)
+        )
+        for (c in xCells) board[c.row][c.col] = Player.X
+        for (c in oCells) board[c.row][c.col] = Player.O
+
+        // From X's perspective, m11 initiates a 6-ply forced VCF (m11 -> n11 -> o13 -> n12 -> n14)
+        val xBest = ai20.findBestMoveSync(board, Player.X, Difficulty.HARD)
+        assertEquals("X should find the 6-ply forced VCF starting at m11", cell('m', 11), xBest)
+    }
+
+    @Test
     fun `experience book records losing moves and serializes cleanly`() {
         val book = InMemoryExperienceBook(boardSize = 20)
         val moves = listOf(
