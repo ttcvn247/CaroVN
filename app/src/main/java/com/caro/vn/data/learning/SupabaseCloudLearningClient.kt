@@ -6,9 +6,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * Cấu hình kết nối Supabase PostgREST cho pipeline Tự học Toàn cầu (Global Learning).
@@ -150,5 +153,110 @@ class SupabaseCloudLearningClient(
             store.saveVerifiedCloudBook(cacheBuilder.toString())
         }
         importedCount
+    }
+
+    /**
+     * Kiểm tra bảng `ai_model_releases` trên Supabase; nếu có bản `.tflite` mới hơn máy hiện tại,
+     * tự tải về (hỗ trợ redirect từ GitHub Releases), kiểm tra chữ ký SHA-256 và nạp nóng vào LiteRT.
+     */
+    suspend fun syncActiveNeuralModel(
+        boardSize: Int,
+        store: MatchTelemetryStore,
+        onModelReady: (File, String) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext false
+
+        val endpoint = "$baseRestUrl/ai_model_releases" +
+            "?board_size=eq.$boardSize" +
+            "&is_active=eq.true" +
+            "&select=version,download_url,sha256" +
+            "&order=created_at.desc&limit=1"
+
+        val responseText = runCatching {
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                setRequestProperty("apikey", config.anonKey)
+                if (config.anonKey.startsWith("eyJ")) {
+                    setRequestProperty("Authorization", "Bearer ${config.anonKey}")
+                }
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                if (conn.responseCode in 200..299) {
+                    conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else {
+                    null
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull() ?: return@withContext false
+
+        val release = runCatching {
+            val arr = JSONArray(responseText)
+            if (arr.length() == 0) null else arr.getJSONObject(0)
+        }.getOrNull() ?: return@withContext false
+
+        val remoteVersion = release.optString("version", "")
+        val downloadUrl = release.optString("download_url", "")
+        val expectedSha256 = release.optString("sha256", "").lowercase()
+        if (remoteVersion.isBlank() || downloadUrl.isBlank()) return@withContext false
+
+        val localFile = store.getActiveModelFile()
+        if (store.getActiveModelVersion() == remoteVersion && localFile.exists() && localFile.length() > 0L) {
+            return@withContext false
+        }
+
+        val tempFile = store.getTempModelFile()
+        val downloaded = runCatching {
+            val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 15_000
+                readTimeout = 30_000
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@runCatching false
+                val digest = MessageDigest.getInstance("SHA-256")
+                conn.inputStream.use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            digest.update(buffer, 0, read)
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+                if (expectedSha256.isNotBlank()) {
+                    val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (actualSha256 != expectedSha256) {
+                        tempFile.delete()
+                        return@runCatching false
+                    }
+                }
+                true
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault(false)
+
+        if (!downloaded) {
+            tempFile.delete()
+            return@withContext false
+        }
+
+        if (localFile.exists()) localFile.delete()
+        val renamed = tempFile.renameTo(localFile)
+        if (renamed) {
+            store.saveActiveModelVersion(remoteVersion)
+            onModelReady(localFile, remoteVersion)
+            true
+        } else {
+            tempFile.delete()
+            false
+        }
     }
 }

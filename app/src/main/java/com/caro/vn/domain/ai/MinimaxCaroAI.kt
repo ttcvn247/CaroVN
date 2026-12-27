@@ -27,6 +27,7 @@ class MinimaxCaroAI(
     private val ruleEngine: VietnamCaroRuleEngine = VietnamCaroRuleEngine(config),
     private val evaluator: CaroHeuristicEvaluator = CaroHeuristicEvaluator(config),
     private val experienceBook: ExperienceBook? = null,
+    private val neuralEvaluator: NeuralPolicyValueEvaluator? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val random: Random = Random.Default,
     private val hardTimeBudgetMs: Long = 650L,
@@ -274,7 +275,12 @@ class MinimaxCaroAI(
             return bestAiForkMove
         }
 
-        // 2. Sắp xếp ứng viên gốc (có áp dụng điểm kinh nghiệm từ ExperienceBook)
+        // 2. Sắp xếp ứng viên gốc (kết hợp ExperienceBook + trực giác Neural Policy nếu model .tflite đã sẵn sàng)
+        val neuralPriors = if (neuralEvaluator?.isReady == true) {
+            neuralEvaluator.evaluate(board, aiPlayer, null, config)?.policyPriors
+        } else {
+            null
+        }
         val initialOrdered = orderCandidates(
             board = board,
             candidates = candidates,
@@ -284,7 +290,8 @@ class MinimaxCaroAI(
             killer1 = null,
             killer2 = null,
             history = null,
-            rootHashForBook = rootHash
+            rootHashForBook = rootHash,
+            neuralPriors = neuralPriors
         )
 
         // Fork Intersection Guard: nếu đối thủ có ô tử huyệt tạo 4 mở / Double-4 / Fork 4-3 (như j14),
@@ -876,7 +883,8 @@ class MinimaxCaroAI(
         killer1: Cell?,
         killer2: Cell?,
         history: IntArray?,
-        rootHashForBook: Long? = null
+        rootHashForBook: Long? = null,
+        neuralPriors: FloatArray? = null
     ): List<Cell> {
         val size = config.boardSize
         val scored = ArrayList<ScoredMove>(candidates.size)
@@ -894,6 +902,12 @@ class MinimaxCaroAI(
             }
             if (rootHashForBook != null && experienceBook != null) {
                 score += experienceBook.getMoveBias(rootHashForBook, cell)
+            }
+            if (neuralPriors != null) {
+                val idx = cell.row * size + cell.col
+                if (idx in neuralPriors.indices) {
+                    score += (neuralPriors[idx] * 120_000f).toInt()
+                }
             }
             scored.add(ScoredMove(cell, score))
         }

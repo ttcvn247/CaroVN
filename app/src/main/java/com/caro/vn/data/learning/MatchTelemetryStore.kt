@@ -16,6 +16,8 @@ class MatchTelemetryStore(
     private val telemetryFile = File(storageDir, "match_telemetry.jsonl")
     private val experienceBookFile = File(storageDir, "experience_book.txt")
     private val verifiedCloudBookFile = File(storageDir, "verified_cloud_book.txt")
+    private val activeModelFile = File(storageDir, "caro_vn_active.tflite")
+    private val activeModelVersionFile = File(storageDir, "active_model_version.txt")
 
     init {
         if (!storageDir.exists()) {
@@ -66,6 +68,26 @@ class MatchTelemetryStore(
             if (telemetryFile.exists()) {
                 telemetryFile.writeText("", Charsets.UTF_8)
             }
+        }
+    }
+
+    fun getActiveModelFile(): File = activeModelFile
+
+    fun getTempModelFile(): File = File(storageDir, "caro_vn_downloading.tmp")
+
+    fun getActiveModelVersion(): String? {
+        return runCatching {
+            if (activeModelVersionFile.exists()) {
+                activeModelVersionFile.readText(Charsets.UTF_8).trim().ifBlank { null }
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    fun saveActiveModelVersion(version: String) {
+        runCatching {
+            activeModelVersionFile.writeText(version, Charsets.UTF_8)
         }
     }
 

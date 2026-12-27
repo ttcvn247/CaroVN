@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.caro.vn.domain.ai.CaroAI
 import com.caro.vn.domain.ai.ExperienceBook
 import com.caro.vn.domain.ai.MinimaxCaroAI
+import com.caro.vn.domain.ai.NeuralPolicyValueEvaluator
 import com.caro.vn.domain.model.CaroRuleConfig
 import com.caro.vn.domain.model.Cell
 import com.caro.vn.domain.model.Difficulty
@@ -30,10 +31,12 @@ class GameViewModel(
     private val config: CaroRuleConfig = CaroRuleConfig(),
     private val ruleEngine: VietnamCaroRuleEngine = VietnamCaroRuleEngine(config),
     private val experienceBook: ExperienceBook? = null,
+    private val neuralEvaluator: NeuralPolicyValueEvaluator? = null,
     private val caroAI: CaroAI = MinimaxCaroAI(
         config = config,
         ruleEngine = ruleEngine,
-        experienceBook = experienceBook
+        experienceBook = experienceBook,
+        neuralEvaluator = neuralEvaluator
     ),
     private val aiDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val coroutineScopeOverride: CoroutineScope? = null,
@@ -362,6 +365,7 @@ class GameViewModel(
                 config = activeConfig,
                 ruleEngine = activeRuleEngine,
                 experienceBook = experienceBook,
+                neuralEvaluator = neuralEvaluator,
                 dispatcher = aiDispatcher
             )
         }

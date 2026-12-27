@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.caro.vn.data.learning.LiteRtCaroEvaluator
 import com.caro.vn.data.learning.MatchTelemetryStore
 import com.caro.vn.data.learning.SupabaseCloudLearningClient
 import com.caro.vn.data.learning.SupabaseLearningConfig
@@ -34,6 +35,12 @@ class MainActivity : ComponentActivity() {
         val experienceBook = InMemoryExperienceBook(config.boardSize).also {
             telemetryStore.loadExperienceBook(it)
         }
+        val neuralEvaluator = LiteRtCaroEvaluator(config.boardSize).also { eval ->
+            val cachedVersion = telemetryStore.getActiveModelVersion()
+            if (cachedVersion != null) {
+                eval.loadFromFile(telemetryStore.getActiveModelFile(), cachedVersion)
+            }
+        }
 
         // Điền Supabase Project URL & Publishable Key để bật đồng bộ tự học toàn cầu
         val supabaseClient = SupabaseCloudLearningClient(
@@ -43,13 +50,20 @@ class MainActivity : ComponentActivity() {
             )
         )
 
-        // Đồng bộ nền Global Verified Book & đẩy các ván đang chờ khi mở app
+        // Đồng bộ nền: Global Verified Book + Model LiteRT OTA + đẩy các ván đang chờ
         lifecycleScope.launch(Dispatchers.IO) {
             supabaseClient.syncGlobalBook(
                 boardSize = config.boardSize,
                 blockTwoEndsNoWin = config.blockTwoEndsNoWin,
                 book = experienceBook,
                 store = telemetryStore
+            )
+            supabaseClient.syncActiveNeuralModel(
+                boardSize = config.boardSize,
+                store = telemetryStore,
+                onModelReady = { modelFile, version ->
+                    neuralEvaluator.loadFromFile(modelFile, version)
+                }
             )
             supabaseClient.uploadPendingMatches(telemetryStore)
         }
@@ -60,6 +74,7 @@ class MainActivity : ComponentActivity() {
                 return GameViewModel(
                     config = config,
                     experienceBook = experienceBook,
+                    neuralEvaluator = neuralEvaluator,
                     onMatchFinished = { finalState ->
                         val winner = (finalState.winResult as? WinResult.Win)?.winner
                         val moves = finalState.moveHistory.map { it.cell to it.player }
