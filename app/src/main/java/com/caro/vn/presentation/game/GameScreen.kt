@@ -1111,18 +1111,18 @@ private fun MatchStatusPanel(
                 MiniStatTile(
                     label = "SỐ NƯỚC",
                     value = uiState.moveHistory.size.toString(),
-                    modifier = Modifier.weight(0.9f)
+                    modifier = Modifier.weight(1f)
                 )
                 MiniStatTile(
                     label = "NƯỚC CUỐI",
                     value = lastMoveCoord,
-                    modifier = Modifier.weight(0.9f)
+                    modifier = Modifier.weight(1f)
                 )
                 MiniStatTile(
                     label = "AI MODEL",
                     value = uiState.aiModelVersion ?: "Core",
                     accentValueColor = if (uiState.aiModelVersion != null) Color(0xFF059669) else null,
-                    modifier = Modifier.weight(1.2f)
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -1277,15 +1277,17 @@ private fun MiniStatTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp,
+                letterSpacing = 0.4.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
                 maxLines = 1
             )
             Text(
@@ -1293,6 +1295,7 @@ private fun MiniStatTile(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = accentValueColor ?: MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
