@@ -42,6 +42,7 @@ data class GameUiState(
     val isTimeoutLoss: Boolean = false,
     val isSoundEnabled: Boolean = true,
     val isHapticEnabled: Boolean = true,
+    val aiModelVersion: String? = null,
     val isAiThinking: Boolean = false,
     val winResult: WinResult = WinResult.None,
     val moveHistory: List<MoveRecord> = emptyList(),

@@ -50,24 +50,6 @@ class MainActivity : ComponentActivity() {
             )
         )
 
-        // Đồng bộ nền: Global Verified Book + Model LiteRT OTA + đẩy các ván đang chờ
-        lifecycleScope.launch(Dispatchers.IO) {
-            supabaseClient.syncGlobalBook(
-                boardSize = config.boardSize,
-                blockTwoEndsNoWin = config.blockTwoEndsNoWin,
-                book = experienceBook,
-                store = telemetryStore
-            )
-            supabaseClient.syncActiveNeuralModel(
-                boardSize = config.boardSize,
-                store = telemetryStore,
-                onModelReady = { modelFile, version ->
-                    neuralEvaluator.loadFromFile(modelFile, version)
-                }
-            )
-            supabaseClient.uploadPendingMatches(telemetryStore)
-        }
-
         val viewModelFactory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -97,6 +79,29 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val gameViewModel: GameViewModel = viewModel(factory = viewModelFactory)
+
+            // Đồng bộ nền: Global Verified Book + Model LiteRT OTA + đẩy các ván đang chờ
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    supabaseClient.syncGlobalBook(
+                        boardSize = config.boardSize,
+                        blockTwoEndsNoWin = config.blockTwoEndsNoWin,
+                        book = experienceBook,
+                        store = telemetryStore
+                    )
+                    supabaseClient.syncActiveNeuralModel(
+                        boardSize = config.boardSize,
+                        store = telemetryStore,
+                        onModelReady = { modelFile, version ->
+                            if (neuralEvaluator.loadFromFile(modelFile, version)) {
+                                gameViewModel.onNeuralModelUpdated(version)
+                            }
+                        }
+                    )
+                    supabaseClient.uploadPendingMatches(telemetryStore)
+                }
+            }
+
             GameScreen(viewModel = gameViewModel)
         }
     }

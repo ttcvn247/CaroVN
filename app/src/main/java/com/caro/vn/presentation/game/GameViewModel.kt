@@ -51,10 +51,15 @@ class GameViewModel(
     private val _uiState = MutableStateFlow(
         GameUiState(
             boardSize = config.boardSize,
-            blockTwoEndsNoWin = config.blockTwoEndsNoWin
+            blockTwoEndsNoWin = config.blockTwoEndsNoWin,
+            aiModelVersion = if (neuralEvaluator?.isReady == true) neuralEvaluator.modelVersion else null
         )
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
+
+    fun onNeuralModelUpdated(version: String) {
+        _uiState.update { it.copy(aiModelVersion = version) }
+    }
 
     private val _soundEvents = MutableSharedFlow<GameSoundEvent>(extraBufferCapacity = 8)
     val soundEvents: SharedFlow<GameSoundEvent> = _soundEvents.asSharedFlow()
@@ -313,6 +318,7 @@ class GameViewModel(
             remainingTurnSeconds = current.turnTimerOption.seconds,
             isSoundEnabled = current.isSoundEnabled,
             isHapticEnabled = current.isHapticEnabled,
+            aiModelVersion = current.aiModelVersion,
             isAiThinking = aiMovesFirst,
             isDarkTheme = current.isDarkTheme
         )
@@ -420,6 +426,7 @@ class GameViewModel(
             remainingTurnSeconds = turnTimerOption.seconds,
             isSoundEnabled = isSoundEnabled,
             isHapticEnabled = isHapticEnabled,
+            aiModelVersion = _uiState.value.aiModelVersion,
             isAiThinking = false,
             isDarkTheme = isDarkTheme
         )

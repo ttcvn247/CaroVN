@@ -1103,20 +1103,26 @@ private fun MatchStatusPanel(
                 }
             }
 
-            // 2 ô chỉ số gọn: SỐ NƯỚC & NƯỚC CUỐI
+            // 2 ô chỉ số gọn: SỐ NƯỚC & NƯỚC CUỐI / AI MODEL
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MiniStatTile(
                     label = "SỐ NƯỚC",
                     value = uiState.moveHistory.size.toString(),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.9f)
                 )
                 MiniStatTile(
                     label = "NƯỚC CUỐI",
                     value = lastMoveCoord,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.9f)
+                )
+                MiniStatTile(
+                    label = "AI MODEL",
+                    value = uiState.aiModelVersion ?: "Core",
+                    accentValueColor = if (uiState.aiModelVersion != null) Color(0xFF059669) else null,
+                    modifier = Modifier.weight(1.2f)
                 )
             }
         }
@@ -1257,7 +1263,8 @@ private fun SideMoveHistoryColumn(
 private fun MiniStatTile(
     label: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentValueColor: Color? = null
 ) {
     val boardColors = LocalCaroBoardColors.current
 
@@ -1283,10 +1290,11 @@ private fun MiniStatTile(
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                color = accentValueColor ?: MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
